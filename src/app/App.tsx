@@ -4,6 +4,7 @@ import { DiodeKindField } from './DiodeKindField';
 import * as q from '../rational';
 import { parseComponentValue } from './component-value';
 import { Tooltip } from './Tooltip';
+import { ActionMenu } from './ActionMenu';
 import { ExampleMenu, ExampleChoices } from './ExampleMenu';
 import { CanvasDiagnostics } from './CanvasDiagnostics';
 import { SwitchStateButton } from './SwitchStateButton';
@@ -19,7 +20,7 @@ import {
   type MeasurementTool,
 } from './measurement-tools';
 import { probeCurrent, probeVoltage } from '../measurement';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Zap,
   MousePointer2,
@@ -30,6 +31,8 @@ import {
   Redo2,
   Copy,
   Printer,
+  ChartLine,
+  ChevronDown,
   Plus,
   Check,
   AlertCircle,
@@ -84,7 +87,7 @@ import { compileCircuit } from '../connectivity';
 import { examples } from '../fixtures';
 import { analyze } from './analyze';
 import { runScreenStage } from './screen-failure';
-import { failedResult, observeRcFrame, rcEngine } from '../simulation';
+import { failedResult, observeRcFrame, rcEngine, type OperatingAssessment } from '../simulation';
 import { analysisLocked, analysisStopped } from './analysis-session';
 import { operatingReason } from './operating-text';
 import type { ComponentOperatingMark } from '../visualization';
@@ -116,6 +119,12 @@ import { PotentialSettings, defaultPotentialSettings } from './PotentialSettings
 import { QuickStartDialog } from './QuickStartDialog';
 import { ControlHintDialog } from './ControlHintDialog';
 import { useQuickStart } from './useQuickStart';
+import { ActivityHost, type ActivityBinding } from './activities/ActivityHost';
+import { eyemeetHash } from './activities/eyemeet-links';
+import { firstVoltage } from '../activity';
+import { ohmPolicy, resistanceOf } from './activities/ohm-circuit';
+import { ohmAttachments } from './activities/observation';
+import { useOhmWorkspace } from './activities/useOhmWorkspace';
 import { FileMenu } from './FileMenu';
 import { FeedbackFeature } from './FeedbackFeature';
 import { PotentialWorkspace, type PotentialWorkspaceStatus } from './PotentialWorkspace';
@@ -151,9 +160,28 @@ function GroundIcon({ size = 18 }: { size?: number }) {
 
 type Mode = WorkspaceMode;
 export function App() {
+  const route = () => typeof window==='undefined'?null:window.location.hash===eyemeetHash?'eyemeet':
+    window.location.hash==='#activity/ohms-law'?'standalone':null;
+  const [learning,setLearning] = useState(route);
+  useEffect(() => {
+    const sync = () => setLearning(route());
+    window.addEventListener('hashchange',sync);
+    return () => window.removeEventListener('hashchange',sync);
+  },[]);
+  function navigate(activity: boolean) {
+    window.location.hash = activity ? 'activity/ohms-law' : '';
+    setLearning(activity?'standalone':null);
+  }
+  if (learning) return <ActivityHost key={learning} classroom={learning==='eyemeet'} onExit={()=>navigate(false)}>{binding =>
+    <CircuitWorkbench key={binding.run.runId} activity={binding}/>}</ActivityHost>;
+  return <CircuitWorkbench onActivities={()=>navigate(true)} />;
+}
+function CircuitWorkbench({ activity, onActivities }: { activity?: ActivityBinding; onActivities?:()=>void }) {
   useVisibleViewport();
   const compact = useCompactLayout();
-  const [mode, setMode] = useState<Mode>('build');
+  const Desk=activity?'div':Fragment;
+  const firstMeasurement=activity?.run.stage==='experiment' && !activity.run.firstRecorded;
+  const [mode, setMode] = useState<Mode>(() => activity?.run.stage === 'experiment' && !activity.run.repairing ? 'analysis' : 'build');
   const {
     history,
     documentEpoch,
@@ -172,9 +200,15 @@ export function App() {
     canRedo,
     execute,
     placeComponent,
+    isCurrentDocument,
+    flushGeneral,
     undo: undoEdit,
     redo: redoEdit,
-  } = useCircuitSession(mode);
+  } = useCircuitSession(mode, activity ? {
+    initialDocument: activity.run.document,
+    policy: ohmPolicy(activity.run.resistance,activity.run.stage !== 'assembly',firstMeasurement?activity.run.document:undefined,!activity.run.response),
+    onDocument: document=>activity.update(r=>({...r,document,resistance:resistanceOf(document)})),
+  } : undefined);
   const saveStatusLabel = {
     saved: '이 브라우저에 저장됨',
     saving: '이 브라우저에 저장 중',
@@ -204,13 +238,16 @@ export function App() {
   const copyPayload = copyDraft?.source === doc ? copyDraft.payload : null;
   useEffect(() => { setCopyDraft(draft => draft?.source === doc ? draft : null); }, [doc]);
   const [valueDraft, setValueDraft] = useState('');
-  const { help, firstVisit, showHelp, closeHelp } = useQuickStart();
+  const { help, firstVisit, showHelp, closeHelp } = useQuickStart(!activity);
   const [controlHintOpen, setControlHintOpen] = useState(false);
   const [fileRecovery, setFileRecovery] = useState<RecoverySource | null>(null);
   const recoverySource = recovery ?? fileRecovery;
   const helpButton = useRef<HTMLButtonElement>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [potentialView, setPotentialView] = useState<'2d' | '3d'>('2d');
+  const [potentialView, setPotentialView] = useState<'2d' | '3d'>(firstMeasurement?'2d':activity?.run.view ?? '2d');
+  useEffect(() => {
+    if (activity && activity.run.view !== potentialView) activity.update(r=>({...r,view:potentialView}));
+  }, [potentialView]);
   const [potentialStatus, setPotentialStatus] = useState<PotentialWorkspaceStatus>('2d');
   const [analysisPanel, setAnalysisPanel] = useState<AnalysisPanel>(null);
   const showGraph = analysisPanel === 'path';
@@ -246,7 +283,7 @@ export function App() {
     setOpenHelp(key);
     if (key) { setDiagnosticsOpen(false); setRiskHighlights([]); }
   }
-  const [showNumbers, setShowNumbers] = useState(true);
+  const [showNumbers, setShowNumbers] = useState(!activity);
   const [showColors, setShowColors] = useState(true);
   const [potentialPalette, setPotentialPalette] =
     useState<PotentialPaletteId>(defaultPotentialPalette);
@@ -268,9 +305,13 @@ export function App() {
     highResolution: false,
   });
   const [presentation, setPresentation] = useState(false);
-  const [storedMeasurementAnchors, setMeasurementAnchors] = useState<
+  const [localAnchors, setLocalAnchors] = useState<
     Record<MeasurementTool, MeasurementAnchor | null>
   >({ red: null, black: null, current: null });
+  const storedMeasurementAnchors = activity?.run.anchors ?? localAnchors;
+  const setMeasurementAnchors: typeof setLocalAnchors = activity ? next => activity.update(r => ({
+    ...r, anchors: typeof next === 'function' ? next(r.anchors) : next,
+  })) : setLocalAnchors;
   const measurementAnchors = runScreenStage('preparation', (): Record<MeasurementTool, MeasurementAnchor | null> => ({
     red: anchorPose(doc, storedMeasurementAnchors.red) ? storedMeasurementAnchors.red : null,
     black: anchorPose(doc, storedMeasurementAnchors.black) ? storedMeasurementAnchors.black : null,
@@ -306,15 +347,17 @@ export function App() {
   const measurementEnabled = mode === 'analysis' && measurementKind !== null && !needsIsolation && !(locked && measurementKind === 'resistance');
   const showOperatingState = mode === 'analysis' && !isolated && !stopped;
   function chooseMeasurement(kind: MeasurementKind | null) {
-    if (kind && ((!rcActive && !canMeasure()) || (kind === 'resistance' && (rcActive || !canChangeValues())))) return;
+    if (learning.mayChoose?.(kind)===false || (kind && ((!rcActive && !canMeasure()) || (kind === 'resistance' && (rcActive || !canChangeValues()))))) return false;
     setMeasurementKind(kind);
     setMobileMeasuring(kind !== null);
     setSourcesDetached(false);
     setTool('select');
     if (kind && kind !== 'resistance') setPotentialView('2d');
     if (kind === 'resistance') setAnalysisPanel(null);
+    return true;
   }
   function chooseView(view: '2d' | '3d') {
+    if(firstMeasurement && view==='3d') return;
     if (view === '3d' && measurementKind !== 'voltage') chooseMeasurement(null);
     setPotentialView(view);
   }
@@ -326,6 +369,7 @@ export function App() {
     setOutputFontPreview(null);
   }, [compact]);
   useEffect(() => {
+    if (activity) return;
     setMeasurementAnchors({ red: null, black: null, current: null });
     setActiveProbe('red');
     setSourcesDetached(false);
@@ -346,7 +390,7 @@ export function App() {
     });
   }, []);
   useEffect(() => setComparisonParameterId(''), [documentEpoch]);
-  const adjustableComponents = doc.components.filter((c) => adjustableParameter(c));
+  const adjustableComponents = doc.components.filter((c) => (!activity || c.id === 'source') && adjustableParameter(c));
   const controlledComponent = adjustableComponents.find(
     (c) => selected.length === 1 && c.id === selected[0] && adjustableParameter(c),
   );
@@ -378,7 +422,7 @@ export function App() {
   const result = useMemo<CircuitObservation>(() => rcActive && rcSession?.frame ? observeRcFrame(rcSession.frame)
     : stopped ? { ...failedResult([]), provenance: evaluation.result.provenance } : evaluation.result,
     [evaluation, stopped, rcActive, rcSession?.frame]);
-  const assessment = mode === 'analysis' ? analysisSession.assessment : evaluation.assessment;
+  const assessment: OperatingAssessment = mode === 'analysis' ? analysisSession.assessment : evaluation.assessment;
   const operatingMarks = useMemo(() => {
     if (mode !== 'analysis') return undefined;
     const marks: Record<string, ComponentOperatingMark> = {};
@@ -671,8 +715,10 @@ export function App() {
     [doc, compilation, result, currentAnchor],
   );
   function placeMeasurement(which: MeasurementTool, anchor: MeasurementAnchor | null) {
+    if(learning.mayPlace?.(which)===false) return;
+    learning.notePlacement?.(which,anchor);
     setMeasurementAnchors((previous) => ({ ...previous, [which]: anchor }));
-    if (which === 'red' && anchor) setActiveProbe('black');
+    if (which === 'red' && anchor && (!firstMeasurement || ohmAttachments(doc,compilation,{...measurementAnchors,red:anchor}).redReady)) setActiveProbe('black');
   }
   function endpoint(endpoint: EndpointRef) {
     if (tool === 'reference') {
@@ -852,6 +898,10 @@ export function App() {
     if (fileInput.current) fileInput.current.value = '';
   }
   function changeMode(next: Mode) {
+    if (activity) {
+      if (next === 'worksheet' || (next === 'analysis' && !ohmPolicy(activity.run.resistance,true,undefined,!activity.run.response).accepts(doc))) return;
+      if (next === 'build' && activity.run.stage === 'experiment') activity.update(r=>({...r,repairing:true}));
+    }
     changeWorkspace(next);
     setMode(next);
     if (compact) { setDetailsOpen(false); setPresentation(false); }
@@ -878,16 +928,39 @@ export function App() {
       <span>{mode === 'worksheet' ? '표시 설정' : '상세 설정'}</span>
     </button>
   );
+  const learning = useOhmWorkspace({
+    activity, document:doc, observation:'observedDocument' in evaluation ? evaluation : null,
+    anchors:measurementAnchors, locked, canRecord:canMeasure(), startedAnalysis:mode==='analysis' && analysisSession.active,
+    sourceControlOpen:controlledComponent?.id === 'source',
+    adjusting:adjustingParameters.size>0, isolated:resistanceMode, execute, changeMode,
+    measurementKind, activeProbe, in2d:analysisView==='2d' && (!compact || mobileMeasuring || !measurementKind),
+    voltage:voltageReading.ok?voltageReading.value.voltageV:undefined, current:currentReading.ok?currentReading.value.amperes:undefined,
+    isCurrent:()=>isCurrentDocument(doc), controlSource:open=>setSelection(open?['source']:[]),
+    undo:undoEdit, redo:redoEdit, canUndo:canUndo(),canRedo:canRedo(),
+  });
+  const selectedToolAllowed=learning.mayChoose?.(measurementKind)!==false;
+  const maySwapProbes=!firstMeasurement || (learning.mayChoose?.('voltage')===true && !!measurementAnchors.red && !!measurementAnchors.black);
+  useEffect(()=>{
+    if(firstMeasurement && measurementKind && !adjustingParameters.size && !selectedToolAllowed) {
+      setMeasurementKind(null); setMobileMeasuring(false); setSourcesDetached(false);
+    }
+  },[firstMeasurement,measurementKind,adjustingParameters.size,selectedToolAllowed]);
   const modeNavigation = <nav className="modebar" aria-label="작업 모드">
     <div className="mode-tabs">
       <button aria-pressed={mode === 'build'} className={mode === 'build' ? 'active' : ''} onClick={() => changeMode('build')}><CircuitBoard size={16} />회로 만들기</button>
       <button aria-pressed={mode === 'analysis'} className={mode === 'analysis' ? 'active' : ''} onClick={() => changeMode('analysis')}><Zap size={16} />분석하기</button>
       {!compact && <button aria-pressed={mode === 'worksheet'} className={mode === 'worksheet' ? 'active' : ''} onClick={() => changeMode('worksheet')}><Printer size={16} />회로도 출력</button>}
+      {!compact && <ActionMenu label="탐구 활동" contentLabel="탐구 활동 목록" align="start"
+        trigger={<><ChartLine size={16} aria-hidden="true"/>탐구 활동<ChevronDown size={14} aria-hidden="true"/></>}>
+        {close => <button role="menuitem" onClick={() => close(() => {
+          if (flushGeneral()) onActivities?.(); else setNotice('작업본을 저장하지 못했어요.', 'error');
+        })}>옴의 법칙</button>}
+      </ActionMenu>}
     </div>
     {!compact && <button className="presentation-toggle" onClick={() => setPresentation(v => !v)}>{presentation ? '편집 화면' : '수업 화면'}</button>}
   </nav>;
   const viewSwitcher = <div className="segmented" role="group" aria-label="회로 차원">
-    {(['2d', '3d'] as const).map(view => <button key={view} aria-pressed={analysisView === view} className={analysisView === view ? 'active' : ''} onClick={() => chooseView(view)}>{view.toUpperCase()}</button>)}
+    {(['2d', '3d'] as const).map(view => <button key={view} disabled={firstMeasurement&&view==='3d'} aria-pressed={analysisView === view} className={analysisView === view ? 'active' : ''} onClick={() => chooseView(view)}>{view.toUpperCase()}</button>)}
   </div>;
   const togglePotentialColors = () => setShowColors(value => !value);
   const toggleCurrentDisplay = () => setShowCurrent(value => !value);
@@ -897,7 +970,7 @@ export function App() {
       <button className={showColors ? 'active' : ''} aria-pressed={showColors} onClick={togglePotentialColors}>전위</button>
       <button className={showCurrent ? 'active' : ''} aria-pressed={showCurrent} onClick={toggleCurrentDisplay}>전류</button>
     </div>
-    <button className="compact-measure-start" disabled={stopped} onClick={() => chooseMeasurement(locked && measurementKind === 'resistance' ? 'voltage' : measurementKind ?? 'voltage')}>측정</button>
+    {!activity && <button className="compact-measure-start" disabled={stopped} onClick={() => chooseMeasurement(locked && measurementKind === 'resistance' ? 'voltage' : measurementKind ?? 'voltage')}>측정</button>}
     <FloatingPanel label="보기 더보기" contentLabel="보기 더보기" className="compact-more" contentClassName="action-menu-content" role="menu" trigger={<Ellipsis size={18} />}>
       {close => <>
         <div className="compact-palette-row">
@@ -905,13 +978,13 @@ export function App() {
           <PotentialPalettePicker value={potentialPalette} min={potential.min} max={potential.max} onChange={setPotentialPalette} />
         </div>
         <hr />
-        <button role="menuitem" onClick={() => close(() => setAnalysisPanel('records'))}><NotebookPen size={16} />측정 기록 보기</button>
+        {!activity && <button role="menuitem" onClick={() => close(() => setAnalysisPanel('records'))}><NotebookPen size={16} />측정 기록 보기</button>}
         <button role="menuitem" onClick={() => close(() => setDetailsOpen(true))}><SlidersHorizontal size={16} />상세 설정</button>
       </>}
     </FloatingPanel>
   </>;
   const canvasDiagnostics =
-    !isolated && (result.diagnostics.length > 0 || assessment.components.length > 0) ? (
+    activity?.run.stage !== 'assembly' && !isolated && (result.diagnostics.length > 0 || assessment.components.length > 0) ? (
       <CanvasDiagnostics
         open={diagnosticsOpen}
         onOpenChange={open => { setDiagnosticsOpen(open); if (open) closeOperatingHelp(); }}
@@ -931,10 +1004,15 @@ export function App() {
     ) : null;
   const circuitCanvas = (
     <CircuitCanvas
+      slotOverlay={learning.overlay}
+      guideOverlay={learning.canvasCoach}
+      describedTarget={learning.describedTarget}
       observationFrameId={'rcFrame' in result ? result.rcFrame.context.frameId : undefined}
       onComponentLabelLayout={mode === 'analysis' ? receive2DComponentLayout : undefined}
       paletteDrag={paletteDrag}
-      preserveViewOnResize={mode === 'analysis'}
+      preserveViewOnResize={!!activity || mode === 'analysis'}
+      fitMargin={activity && compact ? 34 : undefined}
+      hideJoinedWireDots={!!activity}
       initialView={
         canvasView.current?.documentId === doc.documentId ? canvasView.current.view : undefined
       }
@@ -954,14 +1032,14 @@ export function App() {
               amperes: currentReading.ok ? currentReading.value.amperes : undefined,
               onPlace: placeMeasurement,
               onActivate: (which) => {
-                if (which !== 'current') setActiveProbe(which);
+                if (which !== 'current' && learning.mayPlace?.(which)!==false) setActiveProbe(which);
               },
             }
           : undefined
       }
-      readOnly={mode === 'analysis'}
+      readOnly={mode === 'analysis' || !!activity}
       readOnlyLabel="분석 회로"
-      allowValueEditing={mode === 'analysis' && !measurementActive && !locked}
+      allowValueEditing={!activity && mode === 'analysis' && !measurementActive && !locked}
       onWiringCommit={mode === 'build' ? commitWiring : undefined}
       wiringResetKey={wiringResetKey}
       selected={
@@ -1059,10 +1137,10 @@ export function App() {
   );
   return (
     <div
-      className={`app-shell mode-${mode}${compact ? ' compact-layout' : ''}${compact && (controlledComponent || controlledSwitch) ? ' parameter-open' : ''}${mode === 'analysis' && analysisView === '3d' ? ' view-3d' : ''}${detailsOpen ? ' details-open' : ''}${presentation ? ' presentation' : ''}`}
+      className={`app-shell mode-${mode}${compact ? ' compact-layout' : ''}${!activity && compact && (controlledComponent || controlledSwitch) ? ' parameter-open' : ''}${mode === 'analysis' && analysisView === '3d' ? ' view-3d' : ''}${detailsOpen ? ' details-open' : ''}${presentation ? ' presentation' : ''}`}
     >
       <Tooltip />
-      <header className="topbar">
+      {!activity && <header className="topbar">
         <a className="brand" aria-label="회로봄 — 눈으로 이해하는 전기회로" href="#" onClick={(e) => e.preventDefault()}>
           <span className="brand-mark">
             <img src={`${import.meta.env.BASE_URL}brand-icon.svg`} width={40} height={40} alt="" />
@@ -1099,6 +1177,7 @@ export function App() {
         </div>
         {compact && modeNavigation}
         <div className="top-actions">
+          {compact && <button onClick={()=>{if (flushGeneral()) onActivities?.(); else setNotice('작업본을 저장하지 못했어요.', 'error');}}>탐구 활동</button>}
           <FileMenu
             onRecovery={setFileRecovery}
             compact={compact}
@@ -1127,22 +1206,28 @@ export function App() {
           hidden
           onChange={(e) => void openFile(e.target.files?.[0])}
         />
-      </header>
+      </header>}
       {feedbackOpen && <FeedbackFeature onClose={() => setFeedbackOpen(false)} />}
-      {!compact && modeNavigation}
+      {!activity && !compact && modeNavigation}
       <div className="workspace">
         <aside className="library-panel" hidden={mode === 'worksheet'}>
-          {mode === 'analysis' ? (!compact &&
+          {learning.palette}
+          {(mode === 'analysis' || activity?.run.repairing) ? ((!compact || activity) &&
             <AnalysisTools
-              stopped={stopped}
+              mayChoose={learning.mayChoose}
+              guideTool={learning.coachTarget==='voltage'||learning.coachTarget==='current'?learning.coachTarget:undefined}
+              guideDescription={learning.hintId}
+              stopped={stopped || !!activity?.run.repairing}
               resistanceDisabled={rcActive || locked}
               kind={measurementKind}
-              onChoose={chooseMeasurement}
+              onChoose={kind=>{
+                if(chooseMeasurement(kind) && activity && compact && controlledComponent) setSelection([]);
+              }}
               needsIsolation={needsIsolation}
-              onIsolate={() => { if (canChangeValues()) setSourcesDetached(true); }}
+              onIsolate={() => { if (!firstMeasurement && canChangeValues()) setSourcesDetached(true); }}
               threeDimensional={analysisView === '3d'}
             />
-          ) : (!compact &&
+          ) : (!activity && !compact &&
             <>
               <div className="section-heading">
                 <h2>부품</h2>
@@ -1186,7 +1271,8 @@ export function App() {
             ref={setMeasurementConsoleHost}
             hidden={mode !== 'analysis'}
           />
-          {mode === 'analysis' &&
+          {learning.sourceSwitch}
+          {(mode === 'analysis' || activity?.run.repairing) &&
             adjustableComponents.map((adjustableComponent) => {
               const parameter = adjustableParameter(adjustableComponent)!;
               return (
@@ -1195,7 +1281,7 @@ export function App() {
                   component={adjustableComponent}
                   compact={compact}
                   onClose={() => setSelection([])}
-                  hidden={controlledComponent?.id !== adjustableComponent.id}
+                  hidden={controlledComponent?.id !== adjustableComponent.id && !activity?.run.repairing}
                 >
                   {rcActive ? <RcParameterControl
                     component={adjustableComponent} parameter={parameter} disabled={controlsDisabled}
@@ -1204,10 +1290,14 @@ export function App() {
                     })).ok}
                   /> : <ParameterControl
                     stopEpoch={analysisSession.stopEpoch}
-                    inspectIntermediate={doc.components.some(c => c.type === 'diode')}
+                    inspectIntermediate={!!activity || doc.components.some(c => c.type === 'diode')}
+                    trackInputDraft={!!activity}
+                    valueStep={activity && !activity.run.response ? 1 : undefined}
+                    guidedRange={firstMeasurement?{descriptionId:learning.coachTarget==='setVoltage'?learning.hintId:undefined,
+                      onConfirm:learning.confirmVoltage,confirmed:learning.voltageCheck}:undefined}
                     onAdjustingChange={onParameterAdjusting}
                     component={adjustableComponent}
-                    parameter={parameter}
+                    parameter={firstMeasurement?{...parameter,max:q.store(firstVoltage)}:parameter}
                     disabled={controlsDisabled}
                     onChange={(value, group, fraction) => {
                       if (
@@ -1224,8 +1314,7 @@ export function App() {
                           properties: {
                             [parameter.property]: value,
                             [parameter.property + 'Fraction']: fraction ?? '',
-                            [parameter.minimumProperty]: parameter.min,
-                            [parameter.maximumProperty]: parameter.max,
+                            ...(!activity ? { [parameter.minimumProperty]: parameter.min, [parameter.maximumProperty]: parameter.max } : {}),
                           },
                         },
                         group,
@@ -1233,6 +1322,7 @@ export function App() {
                       return !applied.ok ? false : automaticEpoch() !== before ? 'stop' : true;
                     }}
                   />}
+                  {learning.sourceActions}
                 </ComponentControlPanel>
               );
             })}
@@ -1243,9 +1333,10 @@ export function App() {
             </ComponentControlPanel>
           )}
         </aside>
+        <Desk {...(activity?{className:'ohm-experiment-desk'}:{})}>
         <main className="canvas-column">
           {rcActive && rcSession && <RcPlaybackControls state={rcSession} session={rcPlayback} document={doc} />}
-          <div className="editor-toolbar" hidden={mode !== 'build'}>
+          <div className="editor-toolbar" hidden={!!activity || mode !== 'build'}>
             {compact && <FloatingPanel label="부품 추가" contentLabel="부품 추가" trigger={<><Plus size={17} />부품</>} className="compact-parts" contentClassName="compact-parts-panel" align="start" width={330}>
               {close => <>
                 <ComponentPalette tapOnly resetKey={doc} placement={placement} onShowHint={() => close(() => setControlHintOpen(true))} onChoose={type => close(() => {setCopyDraft(null);setPlacement(type);setTool('select');setWiringResetKey(key => key + 1);})} onClear={() => close(() => setPlacement(null))} />
@@ -1367,10 +1458,16 @@ export function App() {
           )}
           <div hidden={mode !== 'analysis'} className="measurement-workspace">
             <MeasurementPanel
+              mayChoose={learning.mayChoose}
+              mayPlaceProbe={learning.mayPlace}
+              swapDisabled={!maySwapProbes}
+              pairedNotebook={!!activity}
+              guideProbe={learning.coachTarget==='redTool'?'red':learning.coachTarget==='blackTool'?'black':undefined}
+              guideDescription={learning.hintId}
               mobile={compact ? {
                 viewControls: mobileViewControls, measuring: mobileMeasuring,
-                onBack: () => { setMobileMeasuring(false); setAnalysisPanel(null); if (measurementKind === 'resistance') chooseMeasurement(null); },
-                onChoose: chooseMeasurement, needsIsolation, onIsolate: () => { if (canChangeValues()) setSourcesDetached(true); },
+                onBack: () => { setMobileMeasuring(false); setAnalysisPanel(null); if (activity || measurementKind === 'resistance') chooseMeasurement(null); },
+                onChoose: chooseMeasurement, needsIsolation, onIsolate: () => { if (!firstMeasurement && canChangeValues()) setSourcesDetached(true); },
               } : undefined}
               consoleHost={measurementConsoleHost}
               kind={measurementKind}
@@ -1393,13 +1490,23 @@ export function App() {
               activeProbe={activeProbe}
               anchors={measurementAnchors}
               currentReading={currentReading}
-              onReset={() => setMeasurementAnchors({ red: null, black: null, current: null })}
-              onSwap={() => setMeasurementAnchors((a) => ({ ...a, red: a.black, black: a.red }))}
+              onReset={() => {
+                if(firstMeasurement && learning.mayChoose?.('voltage')!==true) return;
+                setMeasurementAnchors({red:null,black:null,current:null});
+                if(firstMeasurement) setActiveProbe('red');
+              }}
+              onSwap={() => {
+                if(!maySwapProbes) return;
+                learning.notePlacement?.('red',measurementAnchors.black);
+                setMeasurementAnchors((a) => ({ ...a, red: a.black, black: a.red }));
+              }}
               onActiveProbe={(probe) => {
+                if(learning.mayPlace?.(probe)===false) return;
                 setActiveProbe(probe);
                 setPotentialView('2d');
               }}
             >
+              {mode==='analysis' && learning.guide}
               {mode === 'analysis' && (
                 <PotentialWorkspace
                   sceneIdentity={`${documentEpoch}:${doc.documentId}`}
@@ -1457,6 +1564,7 @@ export function App() {
               )}
             </MeasurementPanel>
           </div>
+          {mode!=='analysis' && learning.guide}
           {mode !== 'analysis' && (
             <div className="canvas-stage">
               {mode === 'worksheet' ? (
@@ -1549,6 +1657,9 @@ export function App() {
             </section>
           )}
         </main>
+        {learning.footer}
+        {learning.notebook}
+        </Desk>
         <aside className="inspector-panel" hidden={!detailsOpen}>
           <div className="section-heading">
             <h2>
@@ -1648,7 +1759,7 @@ export function App() {
                     <p>{definition.name}</p>
                   </div>
                 </div>
-                <fieldset className="component-properties" disabled={locked}>
+                <fieldset className="component-properties" disabled={locked || !!activity}>
                   <label className="field-label">
                     이름
                     {rcActive ? <span>{component.label}</span> : <ComponentNameInput

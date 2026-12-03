@@ -13,6 +13,11 @@ export { defaultOperatingProfileRef, operatingProfileFor, diodeProfileRef, diode
 
 export type Point = { x: number; y: number };
 export type EndpointRef = { kind: 'terminal' | 'junction'; id: string };
+export type MeasurementAnchor =
+  | { kind: 'endpoint'; id: string; endpointKind: EndpointRef['kind'] }
+  | { kind: 'wire'; id: string; segment: number; t: number }
+  | { kind: 'component'; id: string };
+export type MeasurementAnchors = Record<'red' | 'black' | 'current', MeasurementAnchor | null>;
 export type ComponentType = 'dc-voltage-source' | 'resistor' | 'switch' | 'ammeter' | 'voltmeter' | 'resistive-load' | 'diode' | 'capacitor';
 export interface Terminal { id: string; role: string; localPosition?: Point }
 export interface ComponentInstance {

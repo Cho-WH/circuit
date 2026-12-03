@@ -15,6 +15,9 @@ export function AnalysisTools({
   threeDimensional,
   stopped,
   resistanceDisabled,
+  guideTool,
+  guideDescription,
+  mayChoose,
 }: {
   kind: MeasurementKind | null;
   onChoose: (kind: MeasurementKind | null) => void;
@@ -23,6 +26,9 @@ export function AnalysisTools({
   threeDimensional: boolean;
   stopped?: boolean;
   resistanceDisabled?: boolean;
+  guideTool?: MeasurementKind;
+  guideDescription?: string;
+  mayChoose?:(kind:MeasurementKind)=>boolean;
 }) {
   return (
     <>
@@ -34,8 +40,11 @@ export function AnalysisTools({
           <SelectionButton
             key={value}
             className="component-tile"
+            aria-label={measurementLabels[value]}
+            data-coach={guideTool===value||undefined}
+            aria-describedby={guideTool===value?guideDescription:undefined}
             selected={kind === value}
-            disabled={stopped || (value === 'resistance' && resistanceDisabled)}
+            disabled={stopped || (value === 'resistance' && resistanceDisabled) || mayChoose?.(value)===false}
             onClick={() => onChoose(kind === value && !threeDimensional ? null : value)}
           >
             <span className="tile-symbol">
@@ -59,7 +68,7 @@ export function AnalysisTools({
               )}
             </span>
             <span>
-              {measurementLabels[value]}
+              {measurementLabels[value]}{guideTool===value?' 선택':''}
             </span>
           </SelectionButton>
         ))}

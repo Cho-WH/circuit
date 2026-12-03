@@ -9,6 +9,7 @@ import {
   type Command,
   type ExecuteCommandResult,
   type History,
+  type EditPolicy,
 } from '../editor';
 import { loadCircuitSession, saveLocal, saveRecoveredLocal, type RecoverySource } from '../persistence';
 import { examples } from '../fixtures';
@@ -45,13 +46,20 @@ function allowedInMode(document: CircuitDocument, mode: WorkspaceMode, command: 
 }
 
 /** Owns the committed document. Selection, gestures and panel drafts stay in the views. */
-export function useCircuitSession(mode: WorkspaceMode) {
-  const [startup] = useState(loadCircuitSession);
+export interface IsolatedSession {
+  initialDocument: CircuitDocument;
+  policy: EditPolicy;
+  onDocument: (document: CircuitDocument) => void;
+}
+export function useCircuitSession(mode: WorkspaceMode, isolated?: IsolatedSession) {
+  const [startup] = useState<ReturnType<typeof loadCircuitSession>>(() =>
+    isolated ? { document: isolated.initialDocument } : loadCircuitSession());
   const [recovery, setRecovery] = useState(startup.recovery);
   const [readFailed, setReadFailed] = useState(startup.readFailed ?? false);
   const [history, setHistory] = useState(() => createHistory(startup.document ??
     (startup.recovery ? emptyDocument('recovery-pending') : layoutExample(examples[1].document))));
   const current = useRef(history);
+  const unsavedEdit = useRef(false);
   const [analysisSession, setAnalysisSession] = useState(freshAnalysisSession);
   const operating = useRef(analysisSession);
   const workspace = useRef(mode);
@@ -122,8 +130,10 @@ export function useCircuitSession(mode: WorkspaceMode) {
   }, [analysisSession]);
 
   function publish(next: History) {
+    unsavedEdit.current = true;
     current.current = next;
     setHistory(next);
+    isolated?.onDocument(next.present);
   }
 
   function execute(command: Command | readonly Command[], token?: object): ExecuteCommandResult {
@@ -141,8 +151,8 @@ export function useCircuitSession(mode: WorkspaceMode) {
       };
     const result =
       'type' in command
-        ? executeCommand(current.current, command)
-        : executeCommands(current.current, command);
+        ? executeCommand(current.current, command, isolated?.policy)
+        : executeCommands(current.current, command, isolated?.policy);
     if (result.ok) {
       if (token && group.current?.token !== token)
         group.current = { token, base: current.current, past: result.history.past };
@@ -176,17 +186,20 @@ export function useCircuitSession(mode: WorkspaceMode) {
   }
 
   useEffect(() => {
+    if (isolated) return;
     if (recovery) { setSaveStatus('paused'); return; }
     if (readFailed) { setSaveStatus('failed'); return; }
     setSaveStatus('saving');
     const timer = window.setTimeout(() => {
       const saved = saveLocal(history.present);
+      if (saved.ok && current.current.present === history.present) unsavedEdit.current = false;
       setSaveStatus(saved.ok ? 'saved' : 'failed');
     }, 450);
     return () => window.clearTimeout(timer);
   }, [history.present, recovery, readFailed]);
 
   function finishRecovery(document: CircuitDocument, source: RecoverySource): boolean {
+    if (isolated) return false;
     const result = saveRecoveredLocal(document, source);
     if (!result.ok) return false;
     group.current = null;
@@ -203,6 +216,7 @@ export function useCircuitSession(mode: WorkspaceMode) {
 
   function canRestore(document: CircuitDocument | undefined): boolean {
     if (!document || inRc() || analysisLocked(operating.current)) return false;
+    if (isolated && (!isolated.policy.accepts(current.current.present) || !isolated.policy.accepts(document))) return false;
     if (workspace.current === 'build') return true;
     const profiles = (doc: CircuitDocument) => JSON.stringify(doc.components
       .filter(c => c.type === 'diode')
@@ -214,6 +228,8 @@ export function useCircuitSession(mode: WorkspaceMode) {
     return profiles(document) === profiles(current.current.present);
   }
   return {
+    isCurrentDocument: (document: CircuitDocument) => current.current.present === document,
+    flushGeneral: () => !isolated && (!unsavedEdit.current || (!recovery && !readFailed && saveLocal(current.current.present).ok)),
     canUndo: () => canRestore(current.current.past.at(-1)),
     canRedo: () => canRestore(current.current.future[0]),
     history,
@@ -234,14 +250,14 @@ export function useCircuitSession(mode: WorkspaceMode) {
     undo: () => {
       if (!canRestore(current.current.past.at(-1))) return;
       group.current = null;
-      const next = undo(current.current);
+      const next = undo(current.current, isolated?.policy);
       publish(next);
       if (workspace.current === 'analysis') assess(next.present);
     },
     redo: () => {
       if (!canRestore(current.current.future[0])) return;
       group.current = null;
-      const next = redo(current.current);
+      const next = redo(current.current, isolated?.policy);
       publish(next);
       if (workspace.current === 'analysis') assess(next.present);
     },

@@ -4,8 +4,9 @@ import { useCallback, useState } from 'react';
 const legacyKey = 'circuit.quick-start-seen';
 export const QUICK_START_SEEN_KEY = channelStorageKey(legacyKey);
 
-export function useQuickStart() {
+export function useQuickStart(enabled = true) {
   const [firstVisit, setFirstVisit] = useState(() => {
+    if (!enabled) return false;
     try {
       return readChannelStorage(localStorage, legacyKey, value => value === 'true') !== 'true';
     } catch {

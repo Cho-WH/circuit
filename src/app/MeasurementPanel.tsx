@@ -29,6 +29,12 @@ import { CompactMeasurementBar } from './CompactMeasurementBar';
 import { MeasurementDisplay } from './MeasurementDisplay';
 
 interface Props {
+  pairedNotebook?: boolean;
+  mayChoose?:(kind:MeasurementKind)=>boolean;
+  mayPlaceProbe?:(probe:'red'|'black')=>boolean;
+  swapDisabled?:boolean;
+  guideProbe?: 'red'|'black';
+  guideDescription?:string;
   kind: MeasurementKind | null;
   enabled: boolean;
   isolated: boolean;
@@ -83,13 +89,14 @@ export function MeasurementPanel(props: Props) {
   const compactBar = useRef<HTMLDivElement>(null);
   const previousMeasuring = useRef(props.mobile?.measuring);
   useEffect(() => {
-    if (props.active && props.mobile && previousMeasuring.current !== props.mobile.measuring) {
+    // Activity tools stay visible; retain the student's chosen control instead of focusing Back.
+    if (!props.pairedNotebook && props.active && props.mobile && previousMeasuring.current !== props.mobile.measuring) {
       compactBar.current?.querySelector<HTMLButtonElement>(props.mobile.measuring ? '.compact-back' : '.compact-measure-start')?.focus();
     }
     previousMeasuring.current = props.mobile?.measuring;
-  }, [props.mobile?.measuring, props.active]);
+  }, [props.mobile?.measuring, props.active, props.pairedNotebook]);
 
-  const { entries, setEntries, storageWarning, deleteEntries, deletedCount, restoreDeleted } = useMeasurementRecords();
+  const { entries, setEntries, storageWarning, deleteEntries, deletedCount, restoreDeleted } = useMeasurementRecords(!props.pairedNotebook);
   const [message, setMessage] = useState('');
   useEffect(() => {
     if (!message) return;
@@ -213,7 +220,7 @@ export function MeasurementPanel(props: Props) {
               kind === 'current' ? [measuredTarget?.id ?? ''] : [red, black],
             ), modelApproximation: kind !== 'resistance' && modelApproximation },
           );
-  const recordsToggle = (
+  const recordsToggle = !props.pairedNotebook && (
     <button
       className={`notebook-toggle${enabled ? '' : ' standalone'}`}
       aria-label={`기록 보기 ${entries.length}`}
@@ -227,7 +234,7 @@ export function MeasurementPanel(props: Props) {
     </button>
   );
   const measurementConsole = enabled ? (
-    <div className="measure-console">
+    <div className="measure-console" data-paired-console={props.pairedNotebook ? kind : undefined}>
       <div className="measure-connections">
         {kind !== 'current' ? (
           <div className="probe-pair">
@@ -238,6 +245,9 @@ export function MeasurementPanel(props: Props) {
                 <SelectionButton
                   key={color}
                   className={`probe-choice probe-${color}`}
+                  disabled={props.mayPlaceProbe?.(color)===false}
+                  data-coach={props.guideProbe===color||undefined}
+                  aria-describedby={props.guideProbe===color?props.guideDescription:undefined}
                   aria-label={`${name} 탐침`}
                   selected={props.activeProbe === color}
                   onClick={() => props.onActiveProbe(color)}
@@ -246,7 +256,7 @@ export function MeasurementPanel(props: Props) {
                   <svg width="28" height="44" viewBox="-14 -46 28 50" aria-hidden="true">
                     <ProbeGlyph color={color} />
                   </svg>
-                  <span>{name}</span>
+                  <span>{props.guideProbe===color?name+' 선택':name}</span>
                   <i
                     className={attached ? 'attached' : ''}
                     aria-label={attached ? '연결됨' : '연결 안 됨'}
@@ -257,6 +267,7 @@ export function MeasurementPanel(props: Props) {
             <button
               className="measure-icon-button"
               aria-label="두 탐침 맞바꾸기"
+              disabled={props.swapDisabled}
               data-tooltip="두 탐침 맞바꾸기"
               onClick={props.onSwap}
             >
@@ -281,7 +292,7 @@ export function MeasurementPanel(props: Props) {
           </div>
         )}
       </div>
-      <div className="measure-readout">
+      {(!props.pairedNotebook || kind==='resistance') && <div className="measure-readout">
         <MeasurementDisplay reading={formattedReading} live={'rcFrame' in props.result && props.canRecord?.() === false ? 'off' : 'polite'}>
           <div className="measure-lcd-header">
             <span className="measure-lcd-caption">
@@ -307,7 +318,7 @@ export function MeasurementPanel(props: Props) {
           </div>
         </MeasurementDisplay>
         <div className="measure-record-row" role="group" aria-label="측정 기록과 도구 종료">
-          <span className="measure-record-label">기록</span>
+          {!props.pairedNotebook && <><span className="measure-record-label">기록</span>
           <button
             className="record-reading"
             aria-label="측정값 기록"
@@ -318,7 +329,7 @@ export function MeasurementPanel(props: Props) {
             <Plus size={14} />
             {message === '측정값을 기록했어요.' ? '완료' : '추가'}
           </button>
-          {recordsToggle}
+          {recordsToggle}</>}
           <button
             className="measure-exit"
             onClick={props.onExit}
@@ -328,7 +339,7 @@ export function MeasurementPanel(props: Props) {
             <Power size={16} />
           </button>
         </div>
-      </div>
+      </div>}
       <span className="measurement-sr-only" role="status">
         {message}
       </span>
@@ -357,6 +368,10 @@ export function MeasurementPanel(props: Props) {
       {props.mobile ? <>
         <div ref={compactBar} className="compact-analysis-bar tool-group" aria-label={props.mobile.measuring ? '측정 도구' : '회로 시각화'}>
           {props.mobile.measuring && kind ? <CompactMeasurementBar
+            pairedNotebook={props.pairedNotebook}
+            guideProbe={props.guideProbe}
+            mayChoose={props.mayChoose} mayPlaceProbe={props.mayPlaceProbe} swapDisabled={props.swapDisabled}
+            guideDescription={props.guideDescription}
             stopped={props.stopped}
             resistanceDisabled={props.resistanceDisabled}
             quiet={'rcFrame' in props.result && props.canRecord?.() === false}

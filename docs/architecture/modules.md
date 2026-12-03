@@ -1,5 +1,7 @@
 # 모듈 구성과 공개 계약
 
+내장 옴의 법칙 활동은 src/activity의 실행 모델·정리 전환, editor.EditPolicy의 명령/후보 검사, app/activities의 관찰·학생 UI, persistence의 활동 v1 입출력을 연결한다. 도메인 공통 측정 앵커 타입은 일반 노트의 기존 persistence 이름으로도 가져올 수 있다. 계약은 [ADR-047](../../decisions/ADR-047-ohms-law-activity.md)를 따른다.
+
 표시·재생 설계는 P-09와 [ADR-046](../../decisions/ADR-046-platform-independent-motion.md)을 따른다. 주요 기능과 일반 UI에서 운영체제·브라우저의 동작 줄이기 설정을 읽어 기능·연출을 정지하거나 즉시 완료하지 않는다. 재생 상태의 원본은 앱의 명시적 제어와 세션 수명이며, RC 세션에는 모션 선호를 의존성으로 전달하지 않는다. 숨겨진 화면·뷰 해제·오류 처리는 별도의 수명 관리로 유지한다.
 
 축전기의 선형 RC 과도응답은 [별도 구현 설계](rc-transient.md)와 accepted [ADR-041](../../decisions/ADR-041-linear-rc-transient.md)에 정의한다. [C0 계산 시제품](../testing/rc-c0-results.md)은 tools에 격리했다. [C1](../testing/rc-c1-results.md)에서 [ADR-042](../../decisions/ADR-042-rc-contracts-storage.md)의 RC 공개 타입·시간 출처·저장 버전을 구현했다. [C2 순수 엔진](../testing/rc-c2-results.md)은 [ADR-043](../../decisions/ADR-043-rc-product-engine.md)에 따라 구현했다. [C3 재생 세션](../testing/rc-c3-results.md)은 [ADR-044](../../decisions/ADR-044-rc-playback-session.md)에 따라 app에 연결했다. RcSession이 후보 검증·시계·프레임을, useCircuitSession이 문서·Undo·자동 저장을 소유한다. [C4 관찰](../testing/rc-c4-results.md)은 [ADR-045](../../decisions/ADR-045-rc-observation-output.md)에 따라 연결했다.
@@ -127,6 +129,12 @@ function requireDocument(input: unknown): CircuitDocument;
 DeleteElements의 연결 정책은 editor 내부 `delete-elements.ts`가 담당한다. 두 단자 부품 자리를 도선으로 잇고 다단자는 단자별 외부 연결만 보존한다. `wire-topology.ts`는 영향받은 연결점의 연결 수·앵커를 검사해 고립점을 제거하거나 두 도선 경로를 합친다. `wire-edits.ts`의 삽입 후보와 확정도 같은 경로 정리를 사용한다. UI는 선택·명령 전달과 일시적인 실패 표시만 소유한다. 문맥 배선과 대체 편집의 ID는 domain의 `createDocumentIdAllocator`로 충돌 없이 예약한다. 삭제 정책은 [ADR-017](../../decisions/ADR-017-delete-components-keep-wiring.md), 국소 정리와 삽입 규칙은 [ADR-018](../../decisions/ADR-018-junction-lifecycle.md)을 따른다.
 
 ## 측정과 출력의 공개 계약
+
+공통 `ParameterControl.valueStep`은 호출자가 지정한 물리량 간격을 슬라이더·자동 재생의 논리 단계 수와 직접 입력 검증에 적용한다. 생략하면 기존 1000단계 정밀 조절과 입력을 유지한다. 옴의 법칙 활동은 결과 확인 전 valueStep=1과 명령 정책의 정수 검사를 함께 사용하며, 결과 후 추가 탐구에서는 둘 다 해제한다.
+
+`measurement.isMeasurementAnchor(document, data)`는 단자 종류·참조 존재와 도선 구간/위치 비율을 검증하는 공통 타입 가드다. 일반 노트 복원과 활동의 계기 검증이 사용한다. null 허용, 도구 역할, 기록 대상 일치와 활동의 측정 적격성은 호출자가 소유한다. 위치 판정은 component-library의 공통 wirePoints를 사용한다.
+
+`quantity`의 호출자 옵션 `unitPrefix: 'none'`은 자동 표시와 같은 정밀도로 반올림한 값을 기본 단위로 표현한다. 활동의 계기·노트·그래프는 이 옵션을 사용하며, 문자열 길이로 별도의 표시 모드를 고르지 않는다. 저장된 정확값과 표시 모드 스키마에는 영향이 없다.
 
 관련 요구사항: SIM-004~006, MEA-001~004, TCH-001~003. 저장 문서는 v6이며 이전 형식의 변환·호환은 제공하지 않는다(ADR-024).
 

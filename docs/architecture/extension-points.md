@@ -76,7 +76,7 @@ interface SimulationEngine {
 
 ## 활동 확장
 
-현재는 editor가 `document.activity.allowedCommands`를 검사한다. 아래 `ActivityPolicy`는 단계 6의 확장 예시이며 아직 구현한 인터페이스가 아니다. 활동 기능을 추가해도 편집 명령 자체에 역할별 분기문을 흩뿌리지 않는다.
+일반 문서의 editor는 document.activity.allowedCommands를 검사한다. 내장 옴의 법칙 활동은 [ADR-047](../../decisions/ADR-047-ohms-law-activity.md)의 별도 EditPolicy로 명령 묶음과 복원될 문서도 검사한다. 아래 ActivityPolicy는 향후 확장 예시다.
 
 ```ts
 interface ActivityPolicy {

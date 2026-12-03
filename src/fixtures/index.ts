@@ -19,3 +19,4 @@ export const examples = [single, series, parallel, mixed, openSwitch, variableDi
     for(const component of example.components)component.label=component.label.replace(/^([A-Za-z]+)(\d+)$/, '$1_$2');
     return {id,title,document:example};
   });
+export { ohmLayout, ohmWiring } from './ohm-wiring';

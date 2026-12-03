@@ -1,4 +1,5 @@
 import * as q from '../rational';
+export { isMeasurementAnchor } from './anchors';
 import { observationVoltage as queryVoltage, observationCurrent as queryCurrent, observationWireCurrent, independentReferences } from '../simulation';
 import { isStoredScalar, isChangeoverSwitch, switchTerminals, validRcFrameContext, type RcFrameContext, type Rational, type StoredScalar } from '../domain';
 import {

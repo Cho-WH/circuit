@@ -8,7 +8,7 @@ export function useDialogFocus(open:boolean,onClose:()=>void,returnFocus?:RefObj
     if(!open)return;
     const previous=document.activeElement as HTMLElement|null;
     const dialog=ref.current;
-    const focusable=()=>[...(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')??[])];
+    const focusable=()=>[...(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href],[tabindex="0"]')??[])];
     (focusable()[0]??dialog)?.focus();
     const handler=(e:KeyboardEvent)=>{
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close.current();}

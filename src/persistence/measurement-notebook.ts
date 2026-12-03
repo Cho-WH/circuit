@@ -5,15 +5,10 @@ import v6CircuitSchema from '../../schemas/circuit-document.v6.schema.json';
 import notebookSchema from '../../schemas/measurement-notebook.schema.json';
 import v5NotebookSchema from '../../schemas/measurement-notebook.v5.schema.json';
 import { migrateDocument } from './migrate';
-import { isStoredScalar, type EndpointRef } from '../domain';
-import { createMeasurementRecord, type MeasurementRecord } from '../measurement';
-import { wirePoints } from '../component-library';
+import { isStoredScalar, type EndpointRef, type MeasurementAnchor, type MeasurementAnchors } from '../domain';
+import { createMeasurementRecord, isMeasurementAnchor, type MeasurementRecord } from '../measurement';
 
-export type MeasurementAnchor =
-  | { kind: 'endpoint'; id: string; endpointKind: EndpointRef['kind'] }
-  | { kind: 'wire'; id: string; segment: number; t: number }
-  | { kind: 'component'; id: string };
-export type MeasurementAnchors = Record<'red' | 'black' | 'current', MeasurementAnchor | null>;
+export type { MeasurementAnchor, MeasurementAnchors } from '../domain';
 
 /** User notes and measurement history are stored separately from CircuitDocument. */
 export interface MeasurementEntry {
@@ -76,25 +71,16 @@ export function parseMeasurementNotebook(text: string): MeasurementEntry[] {
     )
       throw new Error('Invalid target');
     const validAnchor = (anchor: MeasurementAnchor | null, targetId: string): boolean => {
-      if (!anchor || typeof anchor.id !== 'string') return false;
+      if (!isMeasurementAnchor(doc, anchor)) return false;
       if (anchor.kind === 'endpoint')
         return (
-          !current && anchor.id === targetId && endpoints.get(anchor.id) === anchor.endpointKind
+          !current && anchor.id === targetId
         );
       if (anchor.kind === 'component')
-        return current && anchor.id === targetId && doc.components.some((c) => c.id === anchor.id);
+        return current && anchor.id === targetId;
       if (anchor.kind !== 'wire') return false;
       const wire = doc.wires.find((w) => w.id === anchor.id);
-      return Boolean(
-        wire &&
-          (current ? wire.id : wire.start.id) === targetId &&
-          Number.isInteger(anchor.segment) &&
-          anchor.segment >= 0 &&
-          anchor.segment < wirePoints(doc, wire).length - 1 &&
-          Number.isFinite(anchor.t) &&
-          anchor.t >= 0 &&
-          anchor.t <= 1,
-      );
+      return !!wire && (current ? wire.id : wire.start.id) === targetId;
     };
     const anchors = entry.anchors;
     if (

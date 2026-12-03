@@ -37,9 +37,15 @@ function outputText(html:string) {
 }
 describe('measurement workspace',()=>{
   beforeEach(()=>localStorage.clear());
-  it('places from a touch tap on the canvas and suppresses placement after panning',()=>{
+  it.each(['canvas','measurement surface'])('accepts the first touch on %s after resizing and suppresses placement after panning',target=>{
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
-    vi.stubGlobal('ResizeObserver',class {observe(){} disconnect(){}});
+    let resize = (_width:number,_height:number) => {};
+    vi.stubGlobal('ResizeObserver',class {
+      constructor(callback:ResizeObserverCallback) {
+        resize=(width,height)=>callback([{contentRect:{width,height}} as ResizeObserverEntry],this as unknown as ResizeObserver);
+      }
+      observe(){} disconnect(){}
+    });
     vi.stubGlobal('DOMPoint',class {constructor(public x:number,public y:number){} matrixTransform(){return this;}});
     const host=globalThis.document.createElement('div');globalThis.document.body.append(host);const root=createRoot(host),onPlace=vi.fn();
     const doc=layoutExample(examples.find(e=>e.id==='FIX-03')!.document);
@@ -47,13 +53,21 @@ describe('measurement workspace',()=>{
       act(()=>root.render(createElement(CircuitCanvas,{...canvasProps,document:doc,readOnly:true,measurement:{tool:'current',anchors:{red:null,black:null,current:null},onPlace,onActivate:noop}})));
       const svg=host.querySelector<SVGSVGElement>('svg')!;
       svg.getScreenCTM=()=>({inverse:()=>({})}) as DOMMatrix;svg.setPointerCapture=vi.fn();svg.hasPointerCapture=()=>false;
-      const pointer=(type:string,x:number,y:number)=>act(()=>svg.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:2,pointerType:'touch',button:0,clientX:x,clientY:y})));
+      act(()=>resize(1000,620));act(()=>resize(1000,500));
+      const tapped=target==='canvas'?svg:host.querySelector('.measurement-surface')!;
+      const pointer=(type:string,x:number,y:number)=>act(()=>(type==='pointerdown'?tapped:svg).dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:2,pointerType:'touch',button:0,clientX:x,clientY:y})));
       pointer('pointerdown',400,200);pointer('pointerup',400,200);
-      act(()=>svg.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:400,clientY:200})));
+      act(()=>tapped.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:400,clientY:200})));
       expect(onPlace).toHaveBeenLastCalledWith('current',expect.objectContaining({id:'W2'}));onPlace.mockClear();
       pointer('pointerdown',400,200);pointer('pointermove',450,200);pointer('pointerup',450,200);
-      act(()=>svg.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:450,clientY:200})));
+      act(()=>tapped.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:450,clientY:200})));
       expect(onPlace).not.toHaveBeenCalled();
+      pointer('pointerdown',400,200);act(()=>resize(1000,450));pointer('pointerup',400,200);
+      act(()=>tapped.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:400,clientY:200})));
+      expect(onPlace).not.toHaveBeenCalled(); // A resize during a gesture cancels that gesture only.
+      pointer('pointerdown',400,200);pointer('pointerup',400,200);
+      act(()=>tapped.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:400,clientY:200})));
+      expect(onPlace).toHaveBeenCalledExactlyOnceWith('current',expect.objectContaining({id:'W2'}));
     } finally {act(()=>root.unmount());host.remove();vi.unstubAllGlobals();}
   });
   it('moves a sensor with touch, cancels safely, and accepts the next ordinary tap',()=>{

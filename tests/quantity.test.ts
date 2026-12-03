@@ -25,6 +25,23 @@ import { createHistory, executeCommand, executeCommands, undo } from '../src/edi
 import { createSvgExport } from '../src/export';
 
 describe('shared physical quantities', () => {
+  it('keeps base units with the same auto rounding, approximation and nonzero protection', () => {
+    const options = { unitPrefix: 'none' as const };
+    expect(formatQuantity(q.div(1, 6), 'A')).toBe('166.67 mA');
+    expect(formatQuantity(q.div(1, 6), 'A', options)).toBe('0.16667 A');
+    expect(formatQuantity(q.div(200, 11), 'V', { ...options, modelApproximation: true })).toBe('≈ 18.18 V');
+    for (const value of [q.div(1, 6), q.rational(1n, 10000000n), q.rational(999999n, 1000n), q.rational(1234567n)]) {
+      const auto = parseQuantity(formatQuantity(value, 'A'), 'A')!;
+      const base = parseQuantity(formatQuantity(value, 'A', options), 'A')!;
+      expect(q.equal(auto.value, base.value)).toBe(true);
+    }
+    expect(formatQuantity(0, 'A', options)).toBe('0 A');
+    expect(formatQuantity(undefined, 'A', options)).toBe('— A');
+    expect(formatQuantity(q.power10(-15), 'A', options)).toBe('1.000 × 10⁻¹⁵ A');
+    const scale = createQuantityScale([1, q.power10(-6)], 'A', options);
+    expect(scale.unit).toBe('A');
+    expect(scale.format(q.power10(-6))).toBe('1.000 × 10⁻⁶');
+  });
   it('preserves component preferences across save and atomic undo without changing physical values',()=>{
     const document=emptyDocument('display');document.components=[createComponent('resistor','R1',{x:0,y:0}),createComponent('resistor','R2',{x:240,y:0})];
     document.components[0].properties.resistanceOhm=q.store(90000);

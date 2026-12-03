@@ -47,8 +47,8 @@ function recordsReducer(state: RecordState, action: RecordAction): RecordState {
   return { entries: [...entries, ...remaining.values()], deleted: null };
 }
 
-export function useMeasurementRecords() {
-  const [loaded] = useState(() => loadMeasurementNotebook());
+export function useMeasurementRecords(persistent = true) {
+  const [loaded] = useState<ReturnType<typeof loadMeasurementNotebook>>(() => persistent ? loadMeasurementNotebook() : { entries: [] });
   const [{ entries, deleted }, dispatch] = useReducer(recordsReducer, {
     entries: loaded.entries,
     deleted: null,
@@ -56,13 +56,13 @@ export function useMeasurementRecords() {
   const [storageWarning, setStorageWarning] = useState(loaded.warning ?? '');
   useEffect(() => {
     // A failed read must not replace the stored history with an empty notebook.
-    if (entries === loaded.entries) return;
+    if (!persistent || entries === loaded.entries) return;
     setStorageWarning(
       saveMeasurementNotebook(entries)
         ? ''
         : '기록을 이 기기에 저장하지 못했어요. 표를 복사하거나 CSV로 저장해 주세요.',
     );
-  }, [entries, loaded]);
+  }, [entries, loaded, persistent]);
   return {
     entries,
     storageWarning,

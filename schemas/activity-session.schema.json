@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/edu-circuit/activity-session.schema.json",
+  "title": "옴의 법칙 자체 활동 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version","lesson","revision","runId","document","resistance","stage","prediction","firstRecorded","repairing","anchors","view","samples","deleted","draft","response"],
+  "properties": {
+    "version": { "const": 1 },
+    "lesson": { "const": "ohms-law" },
+    "revision": { "const": 1 },
+    "runId": { "$ref": "#/$defs/id" },
+    "document": { "$ref": "#/$defs/document" },
+    "resistance": { "enum": [null,10,20,50] },
+    "stage": { "enum": ["prediction","assembly","experiment","reflection","result"] },
+    "prediction": { "enum": [null,"increases","constant","decreases"] },
+    "firstRecorded": { "type": "boolean" },
+    "repairing": { "type": "boolean" },
+    "anchors": { "$ref": "#/$defs/anchors" },
+    "view": { "enum": ["2d","3d"] },
+    "samples": { "$ref": "#/$defs/samples" },
+    "deleted": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "additionalProperties": false, "required": ["index","sample"],
+          "properties": { "index": { "type":"integer","minimum":0 }, "sample": { "$ref":"#/$defs/sample" } } }
+      ]
+    },
+    "draft": {
+      "type": "object", "additionalProperties": false, "required": ["choice","explanation"],
+      "properties": {
+        "choice": { "oneOf": [{ "type": "null" },{ "$ref": "#/$defs/choice" }] },
+        "explanation": { "$ref": "#/$defs/explanation" }
+      }
+    },
+    "response": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "additionalProperties": false, "required": ["question","choice","explanation","evidence"],
+          "properties": { "question": { "const": "voltage-current-1" }, "choice": { "$ref": "#/$defs/choice" },
+            "explanation": { "$ref": "#/$defs/explanation" }, "evidence": { "$ref": "#/$defs/samples" } } }
+      ]
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$" },
+    "document": { "$ref": "https://example.invalid/edu-circuit/circuit-document.schema.json" },
+    "choice": { "enum": ["proportional","inverse","constant"] },
+    "explanation": { "type": "string", "maxLength": 240, "pattern": "^[^\\r\\n]*$" },
+    "scalar": {
+      "type": "object", "required": ["numerator","denominator"], "additionalProperties": false,
+      "properties": {
+        "numerator": { "type":"string","pattern":"^(0|-?[1-9][0-9]*)$" },
+        "denominator": { "type":"string","pattern":"^[1-9][0-9]*$" },
+        "approximation": { "type":"object", "required":["reason","policy","absoluteError"], "additionalProperties":false,
+          "properties": { "reason":{"enum":["integer-limit","operation-limit"]},"policy":{"const":"dc-budget-1"},"absoluteError":{"type":"number","minimum":0} } }
+      }
+    },
+    "endpoint": {
+      "type":"object", "required":["kind","id"], "additionalProperties":false,
+      "properties": { "kind":{"enum":["terminal","junction"]},"id":{"type":"string","minLength":1} }
+    },
+    "anchor": {
+      "oneOf": [
+        { "type":"null" },
+        { "type":"object", "additionalProperties":false,"required":["kind","id","endpointKind"],
+          "properties":{"kind":{"const":"endpoint"},"id":{"type":"string"},"endpointKind":{"enum":["terminal","junction"]}} },
+        { "type":"object", "additionalProperties":false,"required":["kind","id","segment","t"],
+          "properties":{"kind":{"const":"wire"},"id":{"type":"string"},"segment":{"type":"integer","minimum":0},"t":{"type":"number","minimum":0,"maximum":1}} },
+        { "type":"object", "additionalProperties":false,"required":["kind","id"],
+          "properties":{"kind":{"const":"component"},"id":{"type":"string"}} }
+      ]
+    },
+    "anchors": {
+      "type":"object","required":["red","black","current"],"additionalProperties":false,
+      "properties":{"red":{"$ref":"#/$defs/anchor"},"black":{"$ref":"#/$defs/anchor"},"current":{"$ref":"#/$defs/anchor"}}
+    },
+    "samples": { "type":"array","items":{"$ref":"#/$defs/sample"} },
+    "sample": {
+      "type":"object","additionalProperties":false,
+      "required":["id","recordedAt","documentSnapshot","sourceVoltage","voltage","current","voltageUnit","currentUnit","anchors","currentDirection","provenance","classification","reasons"],
+      "properties":{
+        "id":{"$ref":"#/$defs/id"},"recordedAt":{"type":"string"},"documentSnapshot":{"$ref":"#/$defs/document"},
+        "sourceVoltage":{"$ref":"#/$defs/scalar"},"voltage":{"$ref":"#/$defs/scalar"},"current":{"$ref":"#/$defs/scalar"},
+        "voltageUnit":{"const":"V"},"currentUnit":{"const":"A"},"anchors":{"$ref":"#/$defs/anchors"},
+        "currentDirection":{"type":"object","additionalProperties":false,"required":["from","to"],"properties":{"from":{"$ref":"#/$defs/endpoint"},"to":{"$ref":"#/$defs/endpoint"}}},
+        "provenance":{"type":"object","additionalProperties":false,"required":["physicalModel","profileRevision","arithmeticQuality"],
+          "properties":{"physicalModel":{"enum":["textbook","component"]},"profileRevision":{"type":"string"},"arithmeticQuality":{"enum":["exact","approximate"]}}},
+        "classification":{"enum":["normal","overload"]},"reasons":{"type":"array","items":{"type":"string"}}
+      }
+    }
+  }
+}

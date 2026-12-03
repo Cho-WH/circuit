@@ -10,6 +10,8 @@
 
 - [현재 작업 현황](implementation/current-phase.md): 현재 구현·미완료 범위와 커밋·배포 상태
 - [작업 추적](implementation/mvp-tracker.md): 최근 변경과 주요 완료 결과
+- [실험 활동과 눈맞춤 호환 기획](implementation/eyemeet-integration.md) — 자체 예측·실험·결과 확인과 후속 눈맞춤 교사 진행, 구현 범위와 개발 순서
+- [실험 활동 기술 설계](architecture/activity-learning.md) · [활동 UI 구성](ux/activity-workspace.md) — 소스 기반 재사용 범위, 슬롯 조립·탐침/센서 기록·과부하·활동 저장과 화면 구성 (proposed)
 - [요구사항](../requirements/requirements.yaml) · [스키마](../schemas/) · [기술 결정 색인](../decisions/README.md): 규범과 계약
 
 ## 다이오드 확장 — D0~D4 구현

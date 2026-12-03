@@ -52,9 +52,14 @@ import {
 } from '../component-library';
 
 export interface CanvasProps {
+  slotOverlay?: (scale:number) => import('react').ReactNode;
+  guideOverlay?: (scale: number, visible: ReturnType<typeof documentBounds>) => import('react').ReactNode;
+  describedTarget?: { id:string; description:string };
   onComponentLabelLayout?: (layout: ComponentLabelLayout) => void;
   paletteDrag?: PaletteDrag | null;
   initialView?: { x: number; y: number; width: number; height: number };
+  fitMargin?: number;
+  hideJoinedWireDots?: boolean;
   onViewChange?: (view: { x: number; y: number; width: number; height: number }) => void;
   readOnly?: boolean;
   preserveViewOnResize?: boolean;
@@ -94,7 +99,7 @@ export interface CanvasProps {
   onHoverElement?: (id: string | null) => void;
   currentDisplay?: CurrentDisplay;
   observationFrameId?: string;
-  measurement?: Omit<MeasurementLayerProps, 'document' | 'scale' | 'bounds' | 'point'>;
+  measurement?: Omit<MeasurementLayerProps, 'document' | 'scale' | 'bounds' | 'point' | 'clickSuppression'>;
   largeLabels?: boolean;
   operatingMarks?: Record<string, ComponentOperatingMark>;
 }
@@ -107,9 +112,10 @@ export function CircuitCanvas(props: CanvasProps) {
   const [copyHover, setCopyHover] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
   const marquee = useMarqueeSelection(svg);
-  const [view, setView] = useState(() => props.initialView ?? documentBounds(document, 110));
+  const fitMargin=props.fitMargin ?? 110;
+  const [view, setView] = useState(() => props.initialView ?? documentBounds(document, fitMargin));
   useEffect(() => {
-    setView(props.initialView ?? documentBounds(document, 110));
+    setView(props.initialView ?? documentBounds(document, fitMargin));
   }, [document.documentId]);
   useEffect(() => {
     props.onViewChange?.(view);
@@ -164,6 +170,7 @@ export function CircuitCanvas(props: CanvasProps) {
     }
   }
   const [measurementCancel, setMeasurementCancel] = useState(0);
+  const measurementClickSuppression = useRef(false);
   const placementPointer = useRef<number | null>(null);
   const [placementMessage, setPlacementMessage] = useState('');
   const [placementFailure, setPlacementFailure] = useState<{ point: Point; attempt: number } | null>(null);
@@ -190,6 +197,7 @@ export function CircuitCanvas(props: CanvasProps) {
     setCopyPinned(false);
     setReferenceChoices([]);
     placementPointer.current = null;
+    measurementClickSuppression.current = true;
     setMeasurementCancel((n) => n + 1);
   }
   useEffect(() => {
@@ -628,12 +636,19 @@ export function CircuitCanvas(props: CanvasProps) {
         role="group"
         viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
         tabIndex={0}
+        onBlur={e=>{
+          if(e.target===e.currentTarget) delete e.currentTarget.dataset.pointerFocus;
+        }}
         onKeyDownCapture={e => {
+          delete e.currentTarget.dataset.pointerFocus;
           if (canEditReference && referenceSelected && (e.key === 'Delete' || e.key === 'Backspace')) {
             e.preventDefault(); e.stopPropagation(); deleteReference();
           }
         }}
         onPointerDownCapture={(e) => {
+          // Touch navigation can capture a surface press before it reaches the measurement layer.
+          measurementClickSuppression.current = false;
+          if(props.guideOverlay || props.slotOverlay) e.currentTarget.dataset.pointerFocus='true';
           if (e.pointerType !== 'touch') setTouchCandidates(null);
           inputType.current = e.pointerType;
           setTouchInput(e.pointerType === 'touch');
@@ -645,6 +660,11 @@ export function CircuitCanvas(props: CanvasProps) {
             return;
           }
           const target = e.target as Element;
+          if(target.closest('[data-canvas-action]')) {
+            // Track multi-touch and movement cancellation without capturing a slot tap for panning.
+            if(touchNavigation.down(e,false)) e.stopPropagation();
+            return;
+          }
           if (target.closest('[data-wiring-ui]')) return;
           const componentId = target
             .closest('[data-component-id]')
@@ -771,7 +791,7 @@ export function CircuitCanvas(props: CanvasProps) {
               ? (svg.current?.ownerDocument.elementFromPoint?.(e.clientX, e.clientY) ?? e.target)
               : e.target
           ) as Element | null;
-          if (target?.closest('[data-wiring-ui],[data-wire-handle],[data-reference-handle]')) return;
+          if (target?.closest('[data-canvas-action],[data-wiring-ui],[data-wire-handle],[data-reference-handle]')) return;
           if (canEditReference && tool === 'reference') {
             e.stopPropagation();
             placeReference(point(e.clientX, e.clientY));
@@ -784,6 +804,8 @@ export function CircuitCanvas(props: CanvasProps) {
           }
           if (props.measurement) {
             if (inputType.current === 'touch' && e.target === svg.current) {
+              e.stopPropagation();
+              if (measurementClickSuppression.current) return;
               const hit = measurementHit(
                 document,
                 point(e.clientX, e.clientY),
@@ -791,7 +813,6 @@ export function CircuitCanvas(props: CanvasProps) {
                 props.measurement.tool,
               );
               if (hit) props.measurement.onPlace(props.measurement.tool, hit);
-              e.stopPropagation();
             }
             return;
           }
@@ -1124,6 +1145,7 @@ export function CircuitCanvas(props: CanvasProps) {
                 tabIndex={0}
                 aria-pressed={select}
                 aria-label={`${c.label} ${componentValue(c)}${operating ? ` · ${operating.label}` : ''}`}
+                aria-describedby={props.describedTarget?.id===c.id?props.describedTarget.description:undefined}
                 className="component"
                 onPointerDown={(e) => {
                   if (e.button !== 0 || capturedPointer.current !== null) return;
@@ -1255,6 +1277,7 @@ export function CircuitCanvas(props: CanvasProps) {
                     role="button"
                     tabIndex={0}
                     aria-label={endpointName(document, t.id)}
+                    aria-describedby={props.describedTarget?.id===t.id?props.describedTarget.description:undefined}
                     data-endpoint-id={t.id}
                     data-endpoint-kind="terminal"
                     className="terminal"
@@ -1309,6 +1332,8 @@ export function CircuitCanvas(props: CanvasProps) {
             aria-label={endpointName(document, j.id)}
             data-endpoint-id={j.id}
             data-endpoint-kind="junction"
+            data-joined-wire={props.hideJoinedWireDots && effective.referenceNode?.id!==j.id &&
+              effective.wires.reduce((n,w)=>n+Number(w.start.id===j.id)+Number(w.end.id===j.id),0)===2 || undefined}
             data-selected={selected.includes(j.id)}
             className="terminal"
             data-active={wiring.hint?.kind === 'endpoint' && wiring.hint.ref.id === j.id}
@@ -1436,6 +1461,7 @@ export function CircuitCanvas(props: CanvasProps) {
           <MeasurementLayer
             {...props.measurement}
             cancelKey={measurementCancel}
+            clickSuppression={measurementClickSuppression}
             document={document}
             scale={drawingScale}
             bounds={view}
@@ -1514,6 +1540,12 @@ export function CircuitCanvas(props: CanvasProps) {
           </g>
         )}
         {placement && placementFailure && <PlacementFailure key={placementFailure.attempt} point={placementFailure.point} scale={drawingScale}/>}
+        {props.slotOverlay?.(drawingScale)}
+        {props.guideOverlay?.(drawingScale,{
+          x:view.x+(view.width-viewport.width/drawingScale)/2,
+          y:view.y+(view.height-viewport.height/drawingScale)/2,
+          width:viewport.width/drawingScale, height:viewport.height/drawingScale,
+        })}
       </svg>
       {props.currentDisplay&&<CanvasCurrentLayer document={effective} source={svg} display={props.currentDisplay} view={view} colors={props.endpointColors}/>}
       {componentChoices.length > 0 && (
@@ -1651,7 +1683,7 @@ export function CircuitCanvas(props: CanvasProps) {
           <button onClick={() => zoom(1.25)} aria-label="축소">
             −
           </button>
-          <button onClick={() => setView(documentBounds(document, 110))}>전체 보기</button>
+          <button onClick={() => setView(documentBounds(document, fitMargin))}>전체 보기</button>
         </div>
       </div>
     </div>

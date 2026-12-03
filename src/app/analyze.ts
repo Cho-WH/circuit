@@ -19,6 +19,7 @@ export function analyze(document: CircuitDocument, componentModel = false) {
     const { result, assessment } = evaluated;
     const diagnostics = evaluateDiagnostics({ document, compilation, result });
     return {
+      observedDocument: document,
       compilation,
       assessment,
       result: {

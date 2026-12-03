@@ -59,3 +59,5 @@ ADR은 기술 선택의 배경, 결정, 결과를 기록한다.
 | [ADR-044](ADR-044-rc-playback-session.md) | C3 RC 재생·조작·초기화 세션 | accepted | 원자적 후보 확정·명령 잠금·시계·평형 승계·진입 스냅샷 복원 |
 | [ADR-045](ADR-045-rc-observation-output.md) | RC 공통 관찰과 축전기 입력·출력 | accepted | 동일 프레임의 측정·2D/3D·기록, 판 기호·초기 조건 출력, C4 검토·C5 확인 경계 |
 | [ADR-046](ADR-046-platform-independent-motion.md) | 플랫폼 설정과 무관한 학습 동작과 화면 전환 | accepted | 주요 기능·일반 UI의 동작 줄이기 분기 제거, 명시적 재생 제어·수명 관리 유지 |
+| [ADR-047](ADR-047-ohms-law-activity.md) | 옴의 법칙 자체 활동과 활동 저장 v1 | accepted | 독립 실행·편집 권한·측정 쌍·정리 조건·결과 근거 |
+| [ADR-048](ADR-048-eyemeet-materials.md) | 눈맞춤 교실용 실험 링크와 교사용 시트 | accepted | 개정판 실험 진입·교사용 XLSX·동일 탭 재개 |

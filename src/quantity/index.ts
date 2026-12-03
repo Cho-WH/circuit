@@ -9,6 +9,8 @@ export interface ParsedQuantity {
 export type QuantityMode = 'auto' | 'scientific' | 'plain';
 export interface QuantityFormatOptions {
   mode?: QuantityMode;
+  /** Keep the base unit while retaining auto mode's SI-based rounding precision. */
+  unitPrefix?: 'auto' | 'none';
   /** Display provenance for a simplified physical model; arithmetic stays exact. */
   modelApproximation?: boolean;
 }
@@ -173,7 +175,7 @@ export function createQuantityScale(
   )
     power += 3;
   if (outside) power = 0;
-  const prefix = mode === 'auto' ? prefixes.find((p) => p.power === power)!.prefix : '';
+  const prefix = mode === 'auto' && options.unitPrefix !== 'none' ? prefixes.find((p) => p.power === power)!.prefix : '';
   return {
     unit: prefix + unit,
     format(value: q.Scalar | undefined): string {
@@ -183,7 +185,9 @@ export function createQuantityScale(
       if (mode === 'plain') return prefix + plainNumber(value);
       const scaled = q.div(value, q.power10(power)),
         text = q.trimDecimal(q.fixed(scaled, 2));
-      return prefix + (text === '0' && q.sign(value) !== 0 ? scientific(scaled) : text);
+      if (text === '0' && q.sign(value) !== 0)
+        return prefix + scientific(options.unitPrefix === 'none' ? value : scaled);
+      return prefix + (options.unitPrefix === 'none' ? q.exactText(q.mul(q.fromDecimal(text)!, q.power10(power))) : text);
     },
   };
 }

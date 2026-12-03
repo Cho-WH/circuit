@@ -297,7 +297,9 @@ export function createHistory(document: CircuitDocument): History {
 }
 
 /** The same validated transformation is used by previews and committed edits. No history or persistence. */
-export function previewCommand(document: CircuitDocument, command: Command): PreviewCommandResult {
+export function previewCommand(document: CircuitDocument, command: Command, restriction?: EditPolicy): PreviewCommandResult {
+  if (restriction && (!restriction.accepts(document) || !restriction.permits(document, [command])))
+    return commandError('COMMAND_NOT_ALLOWED', [], { command: command.type });
   const policy = document.activity;
   if (policy && !policy.allowedCommands.includes(command.type)) {
     return commandError('COMMAND_NOT_ALLOWED', [], { command: command.type });
@@ -308,6 +310,7 @@ export function previewCommand(document: CircuitDocument, command: Command): Pre
     if (Array.isArray(applied)) return { ok: false, diagnostics: applied };
     const validation = validateDocument(applied);
     if (!validation.ok) return { ok: false, diagnostics: validation.diagnostics };
+    if (restriction && !restriction.accepts(validation.document)) return commandError('COMMAND_NOT_ALLOWED', [], { command: command.type });
 
     return { ok: true, document: cloneDocument(validation.document) };
   } catch (error) {
@@ -317,8 +320,13 @@ export function previewCommand(document: CircuitDocument, command: Command): Pre
   }
 }
 
-export function executeCommand(history: History, command: Command): ExecuteCommandResult {
-  const preview = previewCommand(history.present, command);
+/** An external lesson owns the rules. Documents and history entries carry no authority. */
+export interface EditPolicy {
+  permits(before: CircuitDocument, commands: readonly Command[]): boolean;
+  accepts(document: CircuitDocument): boolean;
+}
+export function executeCommand(history: History, command: Command, policy?: EditPolicy): ExecuteCommandResult {
+  const preview = previewCommand(history.present, command, policy);
   if (!preview.ok) return preview;
   if (command.type === 'MoveWireSegment' && command.offset === 0) return { ok: true, history };
   // A click, sub-grid movement, or returning to the starting position is not an edit.
@@ -331,7 +339,8 @@ export function executeCommand(history: History, command: Command): ExecuteComma
 }
 
 /** Validate every command, then publish one undo step. Failure never publishes a partial edit. */
-export function executeCommands(history: History, commands: readonly Command[]): ExecuteCommandResult {
+export function executeCommands(history: History, commands: readonly Command[], policy?: EditPolicy): ExecuteCommandResult {
+  if (policy && (!policy.accepts(history.present) || !policy.permits(history.present, commands))) return commandError('COMMAND_NOT_ALLOWED');
   if (!commands.length) return { ok: true, history };
   let present = history.present;
   for (const command of commands) {
@@ -339,13 +348,15 @@ export function executeCommands(history: History, commands: readonly Command[]):
     if (!result.ok) return result;
     present = result.document;
   }
+  if (policy && !policy.accepts(present)) return commandError('COMMAND_NOT_ALLOWED');
   if (JSON.stringify(present) === JSON.stringify(history.present)) return { ok: true, history };
   return { ok: true, history: { past: [...history.past, cloneDocument(history.present)].slice(-HISTORY_CAPACITY), present, future: [] } };
 }
 
-export function undo(history: History): History {
+export function undo(history: History, policy?: EditPolicy): History {
   if (history.past.length === 0) return history;
   const previous = history.past[history.past.length - 1];
+  if (policy && (!policy.accepts(history.present) || !policy.accepts(previous))) return history;
   return {
     past: history.past.slice(0, -1),
     present: cloneDocument(previous),
@@ -353,9 +364,10 @@ export function undo(history: History): History {
   };
 }
 
-export function redo(history: History): History {
+export function redo(history: History, policy?: EditPolicy): History {
   if (history.future.length === 0) return history;
   const [next, ...remaining] = history.future;
+  if (policy && (!policy.accepts(history.present) || !policy.accepts(next))) return history;
   return {
     past: [...history.past, cloneDocument(history.present)].slice(-HISTORY_CAPACITY),
     present: cloneDocument(next),

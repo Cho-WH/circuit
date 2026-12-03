@@ -11,6 +11,7 @@ export function CurrentGlyph() {
 }
 export interface MeasurementLayerProps {
   cancelKey?:number;
+  clickSuppression?:{current:boolean};
   document:CircuitDocument; tool:MeasurementTool;
   anchors:Record<MeasurementTool,MeasurementAnchor|null>;
   amperes?:q.Scalar;
@@ -24,10 +25,11 @@ export function MeasurementLayer(props:MeasurementLayerProps) {
   const {document:doc,tool,anchors,scale,bounds}=props;
   const [hover,setHover]=useState<MeasurementAnchor|null>(null);
   const [drag,setDrag]=useState<{tool:MeasurementTool;pointerId:number;point:Point;start:Point;moved:boolean}|null>(null);
-  const capture=useRef<SVGGElement|null>(null), suppressClick=useRef(false);
+  const capture=useRef<SVGGElement|null>(null), localSuppression=useRef(false);
+  const suppressClick=props.clickSuppression??localSuppression;
   function cancel() {setDrag(null);setHover(null);const el=capture.current;if(el&&drag&&el.hasPointerCapture?.(drag.pointerId))el.releasePointerCapture(drag.pointerId);capture.current=null;}
   useEffect(()=>{cancel();},[doc,tool==='current']);
-  useEffect(()=>{suppressClick.current=true;cancel();},[props.cancelKey]);
+  useEffect(()=>{if(!props.clickSuppression)suppressClick.current=true;cancel();},[props.cancelKey]);
   useEffect(()=>{setHover(null);suppressClick.current=false;},[tool]);
   useEffect(()=>{const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')cancel();};window.addEventListener('keydown',escape);window.addEventListener('blur',cancel);return()=>{window.removeEventListener('keydown',escape);window.removeEventListener('blur',cancel);};},[drag]);
   const tools:MeasurementTool[]=tool==='current'?['current']:['red','black'];
